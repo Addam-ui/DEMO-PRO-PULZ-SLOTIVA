@@ -1,6 +1,7 @@
 import { get, put, post, del } from '../api.js';
 import { h, icon, field, switchControl, toast, withBusy, alertBox, openModal } from '../ui.js';
-import { photoAccept, photoData } from '../photo.js';
+import { imagePicker } from '../photo.js';
+import { createLiveBookingPreview } from '../live-preview.js';
 
 const DAYS = [[1, 'Pondělí'], [2, 'Úterý'], [3, 'Středa'], [4, 'Čtvrtek'], [5, 'Pátek'], [6, 'Sobota'], [7, 'Neděle']];
 const BRAND_PRESETS = ['#0a7c80', '#9f1239', '#be185d', '#c2410c', '#15803d', '#0369a1', '#1f1d2e'];
@@ -23,8 +24,10 @@ export async function mount({ view, setSubtitle, app }) {
   let user = data.user;
   let draft = structuredClone(settings);
   let savebarVisible = null;
+  let livePreview = null;
+  const expanded = new Set(['Jak se ukazujete klientům', 'Vzhled rezervační stránky']);
 
-  const root = h('div', { class: 'settings' });
+  const root = h('div', { class: 'settings settings-workspace' });
   const savebarHost = h('div');
   view.append(root, savebarHost);
 
@@ -32,6 +35,7 @@ export async function mount({ view, setSubtitle, app }) {
 
   function refreshSavebar() {
     const dirty = isDirty();
+    livePreview?.setDirty(dirty);
     if (dirty === savebarVisible) return;
     savebarVisible = dirty;
     savebarHost.replaceChildren(...(dirty ? [savebar()] : []));
@@ -51,6 +55,7 @@ export async function mount({ view, setSubtitle, app }) {
       parent()[last] = number ? (input.value === '' ? '' : Number(input.value)) : input.value;
       input.classList.remove('is-invalid');
       refreshSavebar();
+      livePreview?.update();
     });
     return input;
   }
@@ -72,10 +77,20 @@ export async function mount({ view, setSubtitle, app }) {
       h('div', {}, h('div', { style: { fontWeight: '600' } }, title), h('div', { class: 'hint', style: { color: 'var(--ink-3)', fontSize: '13px' } }, description)));
   }
 
+  /** Důležitá nastavení jsou rozbalená, pokročilá uživatele neruší. */
   function section(title, description, ...content) {
-    return h('section', { class: 'card settings-section' },
-      h('header', {}, h('h2', {}, title), h('p', {}, description)),
-      h('div', { class: 'stack', style: { gap: '14px', minWidth: '0' } }, ...content.filter(Boolean)));
+    const details = h('details', { class: 'card settings-accordion', open: expanded.has(title) });
+    details.addEventListener('toggle', () => {
+      if (details.open) expanded.add(title);
+      else expanded.delete(title);
+    });
+    details.append(
+      h('summary', { class: 'settings-summary' },
+        h('span', { class: 'settings-summary-text' }, h('strong', {}, title), h('span', {}, description)),
+        icon('chevronDown', 19)),
+      h('div', { class: 'settings-panel' },
+        h('div', { class: 'stack', style: { gap: '14px', minWidth: '0' } }, ...content.filter(Boolean))));
+    return details;
   }
 
   function storageSection() {
@@ -115,6 +130,7 @@ export async function mount({ view, setSubtitle, app }) {
             user = res.user;
             toast('Účet uložen');
             app.refreshMeta();
+            render(); // Při změně adresy aktualizovat i URL živého náhledu.
           } catch (err) {
             error.replaceChildren(alertBox('critical', null, err.message));
           }
@@ -136,6 +152,7 @@ export async function mount({ view, setSubtitle, app }) {
       hex.classList.remove('is-invalid');
       paintPresets();
       refreshSavebar();
+      livePreview?.update();
     };
     const paintPresets = () => presets.replaceChildren(...BRAND_PRESETS.map((c) => h('button', {
       type: 'button',
@@ -164,53 +181,41 @@ export async function mount({ view, setSubtitle, app }) {
           h('div', { class: 'hint' }, 'Barva tlačítek a zvýraznění na rezervační stránce.'))));
   }
 
-  /* ── fotografie, pozadí a profil ── */
+  /* ── vzhled a fotografie s výběrem výřezu ── */
   function appearanceSection() {
-    const result=h('div');
-    function chooser(label,key) {
-      const pick=h('input',{class:'input',type:'file',accept:photoAccept,id:`photo-${key}`});
-      pick.addEventListener('change',async()=>{
-        const file=pick.files[0]; if(!file)return;
-        pick.disabled = true;
-        toast('Připravuji náhled fotografie…');
-        try {
-          const background = key === 'background';
-          const value = await photoData(file, {
-            limit: background ? 450_000 : 175_000,
-            maxEdge: background ? 1400 : 600,
-            aspect: background ? 16 / 9 : 1,
-            keepWhole: !background,
-          });
-          if (value && pick.isConnected) { draft.appearance[key] = value; refreshSavebar(); render(); }
-        } catch(e) { toast(e.message,{error:true}); }
-        finally { pick.disabled = false; pick.value = ''; }
-      });
-      return h('div',{class:'stack',style:{gap:'8px'}},
-        h('label',{for:pick.id},label),draft.appearance[key]?h('img',{src:draft.appearance[key],alt:label,style:{height:'110px',maxWidth:'240px',objectFit:'cover',borderRadius:'12px'}}):null,
-        pick,draft.appearance[key]?h('button',{type:'button',class:'btn btn-secondary btn-sm',onClick:()=>{draft.appearance[key]='';render();}},'Odebrat obrázek'):null);
-    }
-    const bg=bind('appearance.backgroundColor',h('input',{class:'input',type:'color'}));
-    const accountPick=h('input',{class:'input',type:'file',accept:photoAccept,'aria-label':'Můj profilový obrázek'});
-    const avatarInfo=h('div');
-    return section('Vzhled rezervační stránky','Logo, pozadí a obrázek profilu; ukládají se přímo do databáze.',
-      chooser('Logo podniku','logo'),
-      chooser('Fotografie na pozadí','background'),
-      field('Barva pozadí',bg,{id:bg.id}),
-      h('div',{class:'stack',style:{gap:'8px'}},h('h3',{},'Můj profilový obrázek'),
-        user.avatar?h('img',{src:user.avatar,alt:'Profil',style:{width:'70px',height:'70px',objectFit:'cover',borderRadius:'50%'}}):null,
-        accountPick,avatarInfo,
-        h('button',{type:'button',class:'btn btn-secondary',onClick:(event)=>withBusy(event.currentTarget,async()=>{
-          accountPick.disabled = true;
-          avatarInfo.textContent = 'Připravuji náhled fotografie…';
-          try{ const file=accountPick.files[0];if (!file) throw new Error('Vyberte fotografii.');
-            const src=await photoData(file,{ maxEdge:600 });
-            avatarInfo.textContent = '';
-            if (!src || !accountPick.isConnected) return;
-            ({user}=await put('/avatar',{avatar:src}));toast('Profilová fotografie uložena');app.refreshMeta();render();
-          }catch(err){avatarInfo.textContent=err.message;}
-          finally { accountPick.disabled = false; accountPick.value = ''; }
-        })},'Uložit profilovou fotografii')),
-      result);
+    const appearance = draft.appearance;
+    const backgroundColor = bind('appearance.backgroundColor', h('input', { type: 'color', class: 'color-swatch', 'aria-label': 'Barva pozadí rezervací' }));
+    const colorValue = h('span', { class: 'color-hex' }, draft.appearance.backgroundColor);
+    backgroundColor.addEventListener('input', () => { colorValue.textContent = backgroundColor.value; });
+    const upload = (label, key, options) => imagePicker({
+      label, value: appearance[key], ...options,
+      onChange: async (value) => {
+        draft.appearance[key] = value;
+        refreshSavebar();
+        livePreview?.update();
+      },
+      onRemove: async () => {
+        draft.appearance[key] = '';
+        refreshSavebar();
+        livePreview?.update();
+      },
+    });
+    return section('Vzhled rezervační stránky', 'Upravujte logo, pozadí a barvy. Skutečná rezervační stránka se průběžně mění v živém náhledu vpravo – zveřejní se až po uložení.',
+      upload('Logo podniku', 'logo', { shape: 'square', maxEdge: 600, limitBytes: 128_000 }),
+      upload('Fotografie na pozadí', 'background', { shape: 'landscape', maxEdge: 1200, limitBytes: 320_000 }),
+      h('div', { class: 'compact-color' },
+        h('div', {}, h('strong', {}, 'Barva pozadí'), h('p', { class: 'hint' }, 'Klikněte na barevný čtvereček.')),
+        h('label', { class: 'color-swatch-label' }, backgroundColor, colorValue)),
+      h('div', { class: 'appearance-divider' }),
+      imagePicker({ label: 'Moje profilová fotografie', value: user.avatar, shape: 'square', maxEdge: 600,
+        onChange: async (avatar) => {
+          ({ user } = await put('/avatar', { avatar }));
+          toast('Profilová fotografie uložena');
+          app.refreshMeta();
+          render();
+        },
+      }),
+      h('p', { class: 'hint' }, 'Profilovou fotku vidíte ve svém účtu. Zákazníci vidí logo podniku a fotky zaměstnanců v jejich profilech.'));
   }
 
   /* ── otevírací doba ── */
@@ -349,9 +354,9 @@ export async function mount({ view, setSubtitle, app }) {
   }
 
   function deleteSection() {
-    return h('section', { class: 'card settings-section danger-zone' },
-      h('header', {}, h('h2', {}, 'Smazání účtu'), h('p', {}, 'Nevratně smaže účet, rezervační stránku, služby i všechny rezervace.')),
-      h('div', { class: 'stack', style: { gap: '12px' } },
+    return h('details', { class: 'card settings-accordion danger-zone' },
+      h('summary', { class: 'settings-summary' }, h('span', { class: 'settings-summary-text' }, h('strong', {}, 'Smazání účtu'), h('span', {}, 'Nevratně smaže účet, rezervační stránku, služby i všechny rezervace.')), icon('chevronDown', 19)),
+      h('div', { class: 'settings-panel stack', style: { gap: '12px' } },
         h('p', { class: 'secondary' }, 'Události, které už jsou v Google Kalendáři, zůstanou. Přístup Slotivy ke kalendáři se zruší.'),
         h('div', {}, h('button', { type: 'button', class: 'btn btn-danger', onClick: confirmDelete }, icon('trash'), 'Smazat účet'))));
   }
@@ -393,9 +398,9 @@ export async function mount({ view, setSubtitle, app }) {
 
   function savebar() {
     return h('div', { class: 'savebar', role: 'region', 'aria-label': 'Neuložené změny' },
-      h('span', {}, 'Máte neuložené změny'),
+      h('span', {}, 'Nezveřejněné změny'),
       h('button', { type: 'button', class: 'btn btn-ghost', onClick: () => { draft = structuredClone(settings); render(); } }, 'Zahodit'),
-      h('button', { type: 'button', class: 'btn btn-primary', onClick: (e) => withBusy(e.currentTarget, save) }, icon('check'), 'Uložit změny'));
+      h('button', { type: 'button', class: 'btn btn-primary', onClick: (e) => withBusy(e.currentTarget, save) }, icon('check'), 'Uložit a zveřejnit'));
   }
 
   async function save() {
@@ -417,9 +422,20 @@ export async function mount({ view, setSubtitle, app }) {
   }
 
   function render() {
-    root.replaceChildren(profileSection(), businessSection(), appearanceSection(), hoursSection(), rulesSection(), notificationsSection(), passwordSection(), storageSection(), deleteSection());
+    // Při překreslení zrušíme posluchače zpráv původního iframe.
+    livePreview?.destroy();
+    const controls = h('div', { class: 'settings-editor' },
+      profileSection(), businessSection(), appearanceSection(), hoursSection(), rulesSection(),
+      notificationsSection(), passwordSection(), storageSection(), deleteSection());
+    livePreview = createLiveBookingPreview({
+      slug: user.slug,
+      getDraft: () => draft,
+      onSave: () => save(),
+    });
+    root.replaceChildren(controls, livePreview.element);
     savebarVisible = null;
     refreshSavebar();
+    livePreview.update();
   }
 
   const beforeUnload = (e) => {
@@ -431,5 +447,5 @@ export async function mount({ view, setSubtitle, app }) {
   window.addEventListener('beforeunload', beforeUnload);
 
   render();
-  return { cleanup: () => window.removeEventListener('beforeunload', beforeUnload) };
+  return { cleanup: () => { window.removeEventListener('beforeunload', beforeUnload); livePreview?.destroy(); } };
 }

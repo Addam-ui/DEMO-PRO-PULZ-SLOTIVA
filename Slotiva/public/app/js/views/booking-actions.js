@@ -36,7 +36,7 @@ export async function cancelBooking(booking, { mailEnabled = false, googleActive
 
 /** Změní stav rezervace (obnovení, „nedostavil se“ a zpět). */
 export async function setBookingStatus(booking, status, message) {
-  const data = await patch(`/bookings/${booking.id}`, { action: 'status', status });
+  const data = await patch(`/bookings/${booking.id}`, { action: 'status', status, notifyCustomer: status === 'confirmed' && booking.status === 'pending' });
   if (message) toast(message);
   return data.booking;
 }

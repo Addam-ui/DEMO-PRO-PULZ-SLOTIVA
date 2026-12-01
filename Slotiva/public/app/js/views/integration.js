@@ -32,6 +32,7 @@ export async function mount({ view, setSubtitle, app }) {
 
   const [integration, googleData] = await Promise.all([get('/integration'), get('/google')]);
   let google = googleData;
+  let embedExpanded = false;
 
   const run = (target, fn) => (event) => withBusy(event.currentTarget, async () => {
     try {
@@ -316,9 +317,15 @@ export async function mount({ view, setSubtitle, app }) {
     });
     paint();
 
-    return h('section', { class: 'card card-pad stack', style: { gap: '20px' } },
-      statusHead('neutral', 'code', 'Rezervace na vašem webu',
-        'Vyberte způsob, zkopírujte kód a vložte ho na web. Funguje s WordPressem (blok „Vlastní HTML“), Wixem, Webnode i ručně psaným webem.'),
+    const panel = h('details', { class: 'card embed-disclosure', open: embedExpanded });
+    panel.addEventListener('toggle', () => { embedExpanded = panel.open; });
+    panel.append(h('summary', { class: 'embed-summary' },
+      icon('code', 20),
+      h('span', { class: 'embed-summary-copy' },
+        h('strong', {}, 'Rezervace na vlastním webu · pokročilé'),
+        h('span', {}, 'Odkazy, tlačítka a kódy pro vložení rezervací na externí web.')),
+      icon('chevronDown', 18)),
+      h('div', { class: 'embed-body stack', style: { gap: '20px' } },
       h('div', { class: 'input-group', style: { flexWrap: 'wrap', gap: '10px' } },
         h('label', { class: 'label', for: 'embed-service' }, 'Předvybraná služba'),
         select,
@@ -326,7 +333,8 @@ export async function mount({ view, setSubtitle, app }) {
       snippets,
       integration.embedOrigins.includes('*')
         ? alertBox('info', null, 'Vkládání je povolené na jakémkoliv webu. Správce serveru to může omezit proměnnou ALLOWED_EMBED_ORIGINS.')
-        : alertBox('info', null, `Vkládání je povolené jen na: ${integration.embedOrigins.join(', ')}`));
+        : alertBox('info', null, `Vkládání je povolené jen na: ${integration.embedOrigins.join(', ')}`)));
+    return panel;
   }
 
   function render() {

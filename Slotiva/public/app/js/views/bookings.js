@@ -28,10 +28,8 @@ export async function mount({ view, actions, params, app }) {
   let requestId = 0;
 
   const exportLink = h('a', { class: 'btn btn-secondary', download: '' }, icon('download'), h('span', { class: 'btn-label' }, 'Export CSV'));
-  actions.append(
-    exportLink,
-    h('button', { type: 'button', class: 'btn btn-primary', onClick: () => openNewBookingModal({ app, onCreated: load }) }, icon('plus'), h('span', { class: 'btn-label' }, 'Nová rezervace')),
-  );
+  if (app.meta.team.owner) actions.append(exportLink);
+  if (app.meta.team.owner && !app.meta.team.shared) actions.append(h('button', { type: 'button', class: 'btn btn-primary', onClick: () => openNewBookingModal({ app, onCreated: load }) }, icon('plus'), h('span', { class: 'btn-label' }, 'Nová rezervace')));
 
   const tabs = h('div', { class: 'segmented', role: 'tablist', 'aria-label': 'Filtr rezervací' });
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Hledat jméno, e-mail, telefon nebo kód…', 'aria-label': 'Hledat rezervace' });
@@ -111,7 +109,8 @@ export async function mount({ view, actions, params, app }) {
     const items = [
       { label: 'Otevřít detail', icon: 'external', onClick: () => openBooking(b.id) },
     ];
-    if (b.status === 'confirmed' && !isPast(b)) {
+    if (!app.meta.team.owner && b.status === 'pending') items.push({label:'Potvrdit rezervaci',icon:'check',onClick:()=>run(()=>setBookingStatus(b,'confirmed','Rezervace potvrzena'))});
+    if (app.meta.team.owner && b.status === 'confirmed' && !isPast(b)) {
       items.push({ label: 'Přesunout termín', icon: 'calendarMove', onClick: () => openBooking(b.id) });
     }
     if (b.status === 'confirmed' && isPast(b)) {
@@ -128,7 +127,7 @@ export async function mount({ view, actions, params, app }) {
         onClick: () => run(() => setBookingStatus(b, 'confirmed', 'Stav vrácen')),
       });
     }
-    if (b.status === 'cancelled') {
+    if (b.status === 'cancelled' && app.meta.team.owner) {
       items.push({
         label: 'Obnovit rezervaci',
         icon: 'undo',
@@ -181,14 +180,30 @@ export async function mount({ view, actions, params, app }) {
       h('div', { class: 'cell-sub num' }, `${b.time}–${b.endTime}`)),
     h('td', {},
       h('div', { class: 'cell-main' }, b.customer.name),
-      h('div', { class: 'cell-sub' }, b.customer.phone || b.customer.email || '—')),
+      h('div', { class: 'cell-sub' }, b.customer.phone || b.customer.email || '—'),
+      app.meta.team.shared ? h('div', {class:'cell-sub'}, `Barber: ${b.staffName}`) : null),
     h('td', { class: 'hide-sm' },
       h('div', { class: 'svc' }, h('span', { class: 'swatch', style: { background: b.color } }), h('span', {}, b.serviceName)),
       h('div', { class: 'cell-sub' }, fmt.duration(b.durationMin))),
     h('td', { class: 'num hide-sm' }, fmt.price(b.price)),
     h('td', {}, statusBadge(b)),
-    h('td', { class: 'hide-sm', style: { width: '48px', textAlign: 'center' } }, googleCell(b)),
+    app.meta.team.owner ? h('td', { class: 'hide-sm', style: { width: '48px', textAlign: 'center' } }, googleCell(b)) : null,
     h('td', { class: 'actions' }, rowMenu(b))));
+
+    // Mobil nepotřebuje zmenšenou tabulku: celý termín je jedna dotyková karta.
+    // Akce zůstávají samostatně, aby se neotevřel detail při kliknutí na menu.
+    const mobileCards = h('div', { class: 'mobile-booking-list' }, items.map(b =>
+      h('article', { class: 'mobile-booking-card' },
+        h('button', { type: 'button', class: 'mobile-booking-open', onClick: () => openBooking(b.id),
+          'aria-label': `Detail rezervace ${b.customer.name}, ${fmt.dateMedium(b.date)} v ${b.time}` },
+          h('div', { class: 'mobile-booking-when' },
+            h('strong', {}, `${capitalize(fmt.dateMedium(b.date))} · ${b.time}`),
+            h('span', {}, `${b.time}–${b.endTime}`)),
+          h('strong', { class: 'mobile-booking-customer' }, b.customer.name),
+          h('span', { class: 'mobile-booking-service' }, b.serviceName, ' · ', fmt.duration(b.durationMin),
+            app.meta.team.shared && b.staffName ? ` · ${b.staffName}` : ''),
+          h('span', { class: 'mobile-booking-status' }, statusBadge(b))),
+        h('div', { class: 'mobile-booking-action' }, rowMenu(b)))));
 
     const end = Math.min(state.offset + PAGE_SIZE, total);
     card.replaceChildren(
@@ -200,9 +215,10 @@ export async function mount({ view, actions, params, app }) {
             h('th', { scope: 'col', class: 'hide-sm' }, 'Služba'),
             h('th', { scope: 'col', class: 'num hide-sm' }, 'Cena'),
             h('th', { scope: 'col' }, 'Stav'),
-            h('th', { scope: 'col', class: 'hide-sm', style: { textAlign: 'center' }, title: 'Google Kalendář' }, 'Google'),
+            app.meta.team.owner ? h('th', { scope: 'col', class: 'hide-sm', style: { textAlign: 'center' }, title: 'Google Kalendář' }, 'Google') : null,
             h('th', { scope: 'col', class: 'actions' }, h('span', { class: 'sr-only' }, 'Akce')))),
           h('tbody', {}, rows))),
+      mobileCards,
       h('div', { class: 'pager' },
         h('span', {}, total > PAGE_SIZE ? `${state.offset + 1}–${end} z ${fmt.number(total)}` : plural(total, BOOKING_FORMS)),
         total > PAGE_SIZE

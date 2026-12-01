@@ -187,11 +187,20 @@ svg { flex-shrink: 0; }
 }
 .nav a:hover { background: var(--surface-2); color: var(--ink); }
 .nav a.is-active { background: var(--surface-raised); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--shadow-sm); }
+/* Decentní počítadlo v navigaci: barevná tečka = vyžaduje pozornost. */
 .nav a .count {
-  margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 6px; text-align: center;
-  font-size: 12px; font-weight: 600; background: var(--surface-3); color: var(--ink-2); font-variant-numeric: tabular-nums;
+  margin-left: auto; min-width: 23px; height: 22px; padding: 0 7px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  border-radius: 999px; white-space: nowrap;
+  font-size: 11px; line-height: 1; font-weight: 650;
+  background: var(--surface-3); color: var(--ink-2); font-variant-numeric: tabular-nums;
 }
-.nav a .count.is-warning { background: var(--warning-soft); color: var(--warning-text); }
+.nav a .count[hidden] { display: none; }
+.nav a .count.is-attention { background: var(--warning-soft); color: var(--warning-text); }
+.nav a .count.is-attention::before {
+  content: ''; width: 6px; height: 6px; flex: none; border-radius: 50%;
+  background: var(--warning); /* stejné značení jako stavy rezervací */
+}
 
 .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 4px; padding-top: 16px; }
 .sidebar-foot a, .sidebar-foot button {
@@ -787,3 +796,394 @@ code, .code { font-family: var(--mono); font-size: 12.5px; }
 
 /* Team cards and profile pictures */
 .user-chip img.avatar { object-fit:cover; border-radius:12px; }
+
+/* Trvale viditelný přepínač společného kalendáře v horní liště. */
+.team-switch { display:flex; align-items:center; justify-content:flex-end; min-width:0; margin-left:auto; }
+.team-switch:empty { display:none; }
+.team-switch-label { display:flex; align-items:center; gap:8px; font-size:12px; font-weight:650; color:var(--ink-2); white-space:nowrap; }
+.team-switch .select { max-width:270px; min-width:200px; height:38px; font-size:13px; background:var(--surface); }
+.team-switch + .topbar-actions { margin-left:0; }
+@media(max-width:750px) {
+  .topbar { flex-wrap:wrap; }
+  .team-switch { width:100%; order:3; justify-content:stretch; }
+  .team-switch-label, .team-switch .select { width:100%; max-width:none; }
+  .topbar-actions { margin-left:auto!important; }
+}
+
+/* ───────────────────────────────────────────────────────────────────
+   Slotiva V5 · přehlednější nastavení, moderní obrázky a pokročilé volby
+   ─────────────────────────────────────────────────────────────────── */
+.settings-accordion { overflow: hidden; padding: 0; }
+.settings-summary, .embed-summary, .team-member-summary {
+  list-style: none; display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; padding: 20px 22px; cursor: pointer; user-select: none;
+  transition: background .15s ease;
+}
+.settings-summary::-webkit-details-marker, .embed-summary::-webkit-details-marker,
+.team-member-summary::-webkit-details-marker { display: none; }
+.settings-summary:hover, .embed-summary:hover, .team-member-summary:hover { background: var(--surface-2); }
+.settings-summary:focus-visible, .embed-summary:focus-visible, .team-member-summary:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: -3px;
+}
+.settings-summary-text, .embed-summary-copy, .team-member-summary-copy { display: grid; min-width: 0; gap: 5px; }
+.settings-summary-text strong, .embed-summary-copy strong { font-size: 15px; font-weight: 700; color: var(--ink); }
+.settings-summary-text > span, .embed-summary-copy > span { font-size: 12.5px; line-height: 1.6; color: var(--ink-3); }
+.settings-summary > .ico, .embed-summary > .ico:last-child, .team-member-summary > .ico:last-child {
+  color: var(--ink-3); transition: transform .18s ease; flex-shrink: 0;
+}
+.settings-accordion[open] > .settings-summary > .ico,
+.embed-disclosure[open] > .embed-summary > .ico:last-child,
+.team-member-disclosure[open] > .team-member-summary > .ico:last-child { transform: rotate(180deg); }
+.settings-panel { padding: 20px 22px 24px; border-top: 1px solid var(--line); min-width: 0; }
+.settings-panel .field { min-width: 0; }
+.appearance-divider { border-top: 1px solid var(--line); margin: 4px 0; }
+.compact-color { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 70px; }
+.compact-color strong { font-size: 13px; }
+.compact-color p { margin: 5px 0 0; }
+.color-swatch-label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.color-swatch {
+  display: block; width: 42px; height: 42px; flex-shrink: 0; padding: 3px;
+  background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: 12px; cursor: pointer;
+}
+.color-hex { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+
+.image-upload {
+  display: flex; align-items: center; gap: 16px; min-width: 0;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--surface-raised); padding: 14px;
+}
+.image-upload-preview {
+  width: 84px; height: 84px; flex: 0 0 84px; display: grid; place-items: center;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 13px;
+  color: var(--ink-3); overflow: hidden;
+}
+.image-upload-preview.is-wide { width: 130px; height: 76px; flex-basis: 130px; }
+.image-upload-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.image-upload-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.image-upload-label { font-size: 13px; font-weight: 700; }
+.image-upload-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.image-upload-subtitle { color: var(--ink-3); font-size: 11.5px; line-height: 1.45; }
+.image-upload-native { display: none; }
+
+.modal-photo { width: min(730px, 100%); }
+.crop-stage {
+  display: flex; justify-content: center; overflow: hidden; border-radius: 13px;
+  background: var(--surface-2); border: 1px solid var(--line);
+}
+.crop-stage.crop-square { width: min(100%, 440px); margin: auto; }
+.crop-stage.crop-wide { width: 100%; }
+.crop-canvas { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: contain; touch-action: none; cursor: grab; }
+.crop-wide .crop-canvas { aspect-ratio: 16/9; }
+.crop-canvas:active { cursor: grabbing; }
+.crop-controls { display: flex; align-items: center; gap: 12px; color: var(--ink-3); }
+.crop-range { flex: 1; width: 100%; accent-color: var(--accent); }
+.modal-photo .modal-foot { flex-wrap: wrap; }
+.modal-photo .modal-foot > .hint { margin-right: auto; align-self: center; }
+
+.embed-disclosure { overflow: hidden; }
+.embed-summary { justify-content: flex-start; }
+.embed-summary > .ico:first-child { color: var(--accent-ink); flex-shrink: 0; }
+.embed-summary-copy { flex: 1; }
+.embed-body { padding: 20px 22px 24px; border-top: 1px solid var(--line); }
+.embed-body .code-block pre { max-width: 100%; }
+
+.team-member-disclosure { overflow: hidden; }
+.team-member-summary { justify-content: flex-start; }
+.team-member-summary-copy { flex: 1; }
+.team-member-summary-copy strong { font-size: 14px; }
+.team-member-summary-copy small { font-size: 12px; color: var(--ink-3); }
+.team-member-avatar { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; }
+.team-member-fields { border-top: 1px solid var(--line); padding: 18px 20px 22px; }
+
+@media (max-width: 640px) {
+  .settings-summary, .embed-summary, .team-member-summary { padding: 16px; }
+  .settings-panel, .embed-body, .team-member-fields { padding: 16px; }
+  .image-upload { gap: 12px; padding: 12px; }
+  .image-upload-preview { width: 68px; height: 68px; flex-basis: 68px; }
+  .image-upload-preview.is-wide { width: 86px; height: 62px; flex-basis: 86px; }
+  .color-hex { display: none; }
+  .modal-photo { margin: 0 auto; }
+}
+
+
+/* Slotiva V6 – denní týmový kalendář. Týdenní pohled zůstává beze změny. */
+.calendar-mode-switch { display:flex; gap:4px; padding:3px; border:1px solid var(--line); border-radius:10px; background:var(--surface-2); }
+.calendar-mode-switch .btn { border:0; min-height:32px; }
+.calendar-mode-switch .btn.is-active { background:var(--accent); color:var(--on-accent); }
+.team-day-filters { display:flex; flex-wrap:wrap; gap:7px; margin-bottom:12px; }
+.team-day-filters[hidden] { display:none; }
+.team-day { overflow-x:auto; overscroll-behavior-inline:contain; }
+.team-day-inner { min-width:max-content; width:100%; }
+.team-day-head, .team-day-body { display:grid; }
+.team-day-head { position:sticky; top:0; z-index:5; background:var(--surface); border-bottom:1px solid var(--line); }
+.team-day-person { display:flex; align-items:center; gap:10px; padding:12px 14px; border-left:1px solid var(--line); min-width:0; }
+.team-day-person-copy { display:grid; gap:3px; min-width:0; }
+.team-day-person-copy strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.team-day-person-copy span { color:var(--ink-3); font-size:12px; }
+.team-day-avatar, .team-day-avatar-placeholder { height:36px; width:36px; border-radius:50%; object-fit:cover; flex:none; }
+.team-day-avatar-placeholder { display:grid; place-items:center; background:var(--surface-2); color:var(--ink-2); }
+.team-day-allday { display:block; max-width:240px; color:var(--busy-ink); background:var(--busy-fill); border-radius:5px; padding:2px 6px; white-space:normal; }
+.team-day-hours { position:relative; }
+.team-day-col { position:relative; border-left:1px solid var(--line); min-width:205px; }
+.team-day-col .closed { position:absolute; left:0; right:0; background:var(--surface-2); opacity:.58; }
+.team-day-col .hour-line { position:absolute; left:0; right:0; border-top:1px solid var(--grid); }
+.team-day-col .hour-line.half { border-top-color:color-mix(in srgb,var(--grid) 50%,transparent); }
+.team-day-col .ev { min-width:0; }
+.team-day-col .ev.is-pending { outline:2px dashed var(--axis); outline-offset:-2px; }
+.team-day-empty { padding:26px; color:var(--ink-3); }
+@media(max-width:700px) {
+  .week-toolbar { gap:8px; }
+  .week-range { order:3; width:100%; font-size:14px; }
+  .calendar-mode-switch { margin-left:auto; }
+  .team-day-inner { width:max-content; }
+  .team-day-col { min-width:min(75vw,310px); }
+  .team-day-person { min-width:min(75vw,310px); }
+  .team-day-filters { flex-wrap:nowrap; overflow-x:auto; padding-bottom:4px; }
+  .team-day-filters .btn { white-space:nowrap; }
+}
+
+/* Slotiva V6.1 – čitelný společný kalendář na desktopu i telefonu. */
+.week { max-width:100%; min-width:0; }
+.week-inner { min-width: 1000px; }
+.week-head, .week-allday, .week-body { grid-template-columns: 76px repeat(7,minmax(0,1fr)); }
+.week-hour-label { right:10px; font-size:12px; font-weight:600; white-space:nowrap; line-height:1.1; }
+.week-hours, .team-day-hours { isolation:isolate; }
+.team-day { --time-col:76px; --staff-col:240px; max-width:100%; min-width:0; overflow-x:auto; overflow-y:visible; scrollbar-gutter:stable; overscroll-behavior-x:contain; }
+.team-day-inner { width:100%; min-width:max-content; }
+.team-day-head, .team-day-body { width:100%; min-width:0; }
+.team-day-head { position:sticky; top:0; z-index:6; border-bottom:1px solid var(--line); }
+.team-day-head-spacer { position:sticky; left:0; z-index:7; background:var(--surface); border-right:1px solid var(--line); }
+.team-day-person { padding:12px 14px; min-width:0; overflow:hidden; }
+.team-day-person-copy { min-width:0; overflow:hidden; }
+.team-day-body { padding-top:14px; padding-bottom:24px; }
+.team-day-hours { position:sticky; left:0; z-index:4; min-width:0; background:var(--surface); border-right:1px solid var(--line); }
+.team-day-hours .week-hour-label { right:10px; color:var(--ink-2); }
+.team-day-col { min-width:0; overflow:hidden; }
+.team-day-col .ev { box-sizing:border-box; max-width:calc(100% - 6px); font-size:12px; padding:4px 7px; border:1px solid color-mix(in srgb,var(--surface) 65%,transparent); }
+.team-day-col .ev b { line-height:1.15; }
+.team-day-col .ev span { line-height:1.2; }
+.calendar-scroll-hint { display:none; color:var(--ink-3); font-size:12px; padding:0 0 8px; }
+.time-off-time-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.time-off-item { padding:14px 0; display:flex; align-items:flex-start; gap:16px; justify-content:space-between; border-top:1px solid var(--line); }
+.time-off-item-main { display:grid; gap:5px; min-width:0; overflow-wrap:anywhere; }
+.time-off-item-main strong { font-size:14px; }
+.time-off-dates { font-size:13px; color:var(--ink-2); }
+.time-off-item-actions { display:flex; gap:7px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
+.time-off-status { font-size:12px; border-radius:999px; padding:4px 8px; color:var(--ink-2); background:var(--surface-2); white-space:nowrap; }
+.time-off-status.is-approved { color:var(--good-text); background:var(--good-soft); }
+.time-off-status.is-pending { color:var(--warning-text); background:var(--warning-soft); }
+@media(max-width:700px) {
+  .team-day { --time-col:64px; --staff-col:230px; scrollbar-gutter:auto; }
+  .team-day-inner { width:100%; min-width:max-content; }
+  .team-day-col, .team-day-person { min-width:0; }
+  .team-day-person { padding:9px 10px; gap:7px; }
+  .team-day-person-copy strong { font-size:13px; }
+  .team-day-avatar, .team-day-avatar-placeholder { width:30px; height:30px; }
+  .team-day-hours .week-hour-label { right:7px; font-size:11px; }
+  .team-day-filters .btn { min-width:69px; }
+  .calendar-scroll-hint:not([hidden]) { display:block; }
+  .time-off-item { flex-direction:column; gap:10px; }
+  .time-off-item-actions { justify-content:flex-start; }
+  .time-off-time-pair { gap:8px; }
+}
+
+.team-day-absence { position:absolute; top:0; left:0; right:0; z-index:1; pointer-events:none; display:flex; justify-content:center; align-items:flex-start; padding-top:40px; background:color-mix(in srgb,var(--warning-soft) 63%,transparent); border:1px dashed var(--warning); }
+.team-day-absence span { display:inline-block; padding:5px 10px; font-size:12px; font-weight:650; color:var(--warning-text); background:var(--surface); border-radius:7px; }
+
+/* V6.2: notifikační centrum – responzivní, bez externích komponent. */
+.notification-bar { display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap }
+.notification-list { overflow:hidden }
+.notification-item { padding:16px;display:flex;align-items:flex-start;gap:12px;border-bottom:1px solid var(--line) }
+.notification-item:last-child { border-bottom:0 }
+.notification-item.is-unread { box-shadow:inset 3px 0 var(--brand,#17aba6);background:var(--surface-2) }
+.notification-icon { background:var(--surface-2);padding:9px;border-radius:10px;flex-shrink:0 }
+.notification-copy { flex:1;min-width:0;overflow-wrap:anywhere }
+.notification-copy p { margin:5px 0 }
+.notification-actions { display:flex;align-items:center;gap:8px;flex-wrap:wrap }
+@media(max-width:600px){.notification-item{flex-wrap:wrap}.notification-actions{width:100%;padding-left:44px}}
+
+
+/* Slotiva V6.3 · živý náhled skutečné rezervační stránky vedle nastavení */
+.settings.settings-workspace {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 410px);
+  align-items: start; max-width: 1480px; gap: 22px;
+}
+.settings-editor { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.live-preview-panel { position: sticky; top: 88px; padding: 18px; min-width: 0; overflow: hidden; }
+.live-preview-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.live-preview-header strong { font-size: 15px; font-weight: 700; }
+.live-preview-header .hint { margin: 5px 0 0; line-height: 1.5; }
+.live-preview-status { flex: none; font-size: 10px; font-weight: 750; border: 1px solid var(--line); border-radius: 40px; padding: 5px 8px; color: var(--ink-3); }
+.live-preview-status.is-dirty { color: var(--warning-text); border-color: var(--warning); background: var(--warning-soft); }
+.live-preview-body { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.live-preview-device-switch { display: flex; gap: 5px; padding: 4px; border-radius: 11px; background: var(--surface-2); }
+.live-preview-device-switch .btn { flex: 1; justify-content: center; min-width: 0; border: none; }
+.live-preview-device-switch .btn.is-active { background: var(--accent); color: var(--on-accent); }
+.live-preview-stage { width: 100%; position: relative; min-height: 240px; border-radius: 15px; background: #101819; overflow: hidden; border: 1px solid var(--line); }
+.live-preview-stage.is-desktop { background: #dce5e6; }
+.live-preview-iframe { display: block; position: absolute; top: 0; left: 0; border: 0; transform-origin: left top; background: #f4f3f9; }
+.live-preview-note { margin: 0; font-size: 11px; text-align: center; }
+.live-preview-publish { width: 100%; justify-content: center; }
+.live-preview-toggle { display: none; }
+@media (max-width: 1250px) {
+  .settings.settings-workspace { grid-template-columns: minmax(0, 1fr) minmax(285px, 340px); gap: 14px; }
+  .live-preview-panel { padding: 13px; }
+  .live-preview-header { flex-direction: column; }
+}
+@media (max-width: 1000px) {
+  .settings.settings-workspace { grid-template-columns: minmax(0, 1fr); }
+  .live-preview-panel { order: -1; position: static; }
+  .live-preview-toggle { display: inline-flex; margin-top: 12px; }
+  .live-preview-body { display: none; }
+  .live-preview-panel.is-expanded .live-preview-body { display: flex; }
+  .live-preview-header { flex-direction: row; }
+  .settings-editor { width: 100%; }
+}
+@media (max-width: 480px) {
+  .live-preview-header { flex-direction: column; }
+  .live-preview-panel { padding: 14px; }
+  .live-preview-device-switch .btn { font-size: 12px; }
+}
+
+/* ────────────────────────────────────────────────────────────────
+   Slotiva V6.4 · dotykové ovládání dashboardu (telefon a PWA)
+   Desktopové rozložení, práva a API zůstávají beze změny.
+   ──────────────────────────────────────────────────────────────── */
+.mobile-bottom-nav, .mobile-nav-backdrop, .sidebar-close, .mobile-booking-list, .mobile-calendar-layout { display: none; }
+.mobile-calendar-layout { gap: 5px; padding: 4px; border-radius: 11px; background: var(--surface-2); }
+.mobile-calendar-layout .btn { flex: 1; justify-content: center; min-height: 40px; border: 0; }
+.mobile-calendar-layout .btn.is-active { color: var(--on-accent); background: var(--accent); }
+.mobile-calendar-agenda { overflow: hidden; }
+.mobile-agenda-group + .mobile-agenda-group { border-top: 1px solid var(--line); }
+.mobile-agenda-person { display: flex; align-items: center; gap: 10px; padding: 15px 16px; background: var(--surface-2); }
+.mobile-agenda-person strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mobile-agenda-count { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.mobile-agenda-items { padding: 7px 10px 12px; display: grid; gap: 8px; }
+.mobile-agenda-booking { width: 100%; min-height: 72px; padding: 12px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-raised); color: var(--ink); display: flex; text-align: left; align-items: center; gap: 10px; cursor: pointer; }
+.mobile-agenda-booking:active, .mobile-booking-open:active { background: var(--accent-soft); }
+.mobile-agenda-time { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font-weight: 750; font-variant-numeric: tabular-nums; flex-shrink: 0; min-width: 47px; }
+.mobile-agenda-time small { font-size: 11px; color: var(--ink-3); font-weight: 500; }
+.mobile-agenda-details { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.mobile-agenda-details strong, .mobile-agenda-details small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-agenda-details small { font-size: 12px; color: var(--ink-2); }
+.mobile-agenda-status .badge { font-size: 11px; }
+.mobile-agenda-event { display: flex; align-items: center; gap: 12px; padding: 13px 12px; background: var(--warning-soft); color: var(--warning-text); border-radius: 11px; }
+.mobile-agenda-event div { display: grid; gap: 2px; }
+.mobile-agenda-event span { font-size: 12px; }
+.mobile-agenda-empty { margin: 0; padding: 17px 8px; color: var(--ink-3); font-size: 13px; }
+
+@media (max-width: 900px) {
+  body.mobile-menu-open { overflow: hidden; }
+  .app.nav-open::after { display: none; } /* skutečný dotykový backdrop nahrazuje pseudoelement */
+  .sidebar { z-index: 91; width: min(304px, 84vw); padding-top: max(14px, env(safe-area-inset-top, 0px)); padding-bottom: max(14px, env(safe-area-inset-bottom, 0px)); }
+  .sidebar-close { display: inline-grid; position: absolute; right: 12px; top: max(20px, env(safe-area-inset-top, 0px)); width: 42px; height: 42px; place-items: center; }
+  .sidebar .brand { padding-right: 48px; }
+  .mobile-nav-backdrop { position: fixed; inset: 0; z-index: 89; border: 0; background: rgba(0, 0, 0, .56); }
+  .app.nav-open .mobile-nav-backdrop { display: block; }
+  .mobile-bottom-nav { position: fixed; inset: auto 0 0 0; z-index: 70; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; background: var(--surface-raised); border-top: 1px solid var(--line); box-shadow: 0 -8px 30px rgba(0, 0, 0, .08); padding: 5px max(6px, env(safe-area-inset-right, 0px)) max(5px, env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-left, 0px)); }
+  .mobile-bottom-link { position: relative; min-width: 0; min-height: 53px; padding: 6px 1px 5px; border: 0; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--ink-2); font-size: 10.5px; line-height: 1.2; font-weight: 650; text-decoration: none; background: transparent; cursor: pointer; }
+  .mobile-bottom-link .ico { color: currentColor; }
+  .mobile-bottom-link.is-active { color: var(--accent-ink); background: var(--accent-soft); }
+  .mobile-bottom-link:active { background: var(--surface-3); }
+  .mobile-nav-count { position: absolute; top: 0; left: calc(50% + 7px); border-radius: 999px; min-width: 17px; padding: 0 4px; height: 17px; line-height: 17px; background: var(--critical); color: #fff; font-weight: 800; font-size: 10px; }
+  .content { min-width: 0; padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  .view { max-width: 100%; min-width: 0; }
+  .topbar { padding-top: max(10px, env(safe-area-inset-top, 0px)); }
+  .topbar .menu-btn { min-width: 44px; min-height: 44px; }
+  .topbar-actions .btn { min-width: 42px; min-height: 42px; }
+  .toasts { bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
+}
+
+@media (max-width: 700px) {
+  html, body { width: 100%; max-width: 100%; overflow-x: clip; }
+  .app, .content, .view, .stack, .card { min-width: 0; }
+  .view { padding: 4px 12px 28px; }
+  .topbar { padding-left: 10px; padding-right: 10px; gap: 7px; min-height: 58px; }
+  .topbar h1 { font-size: 17px; }
+  .topbar .subtitle { display: none; }
+  .topbar .team-switch { margin: 0; }
+  .topbar .team-switch .select { height: 44px; font-size: 14px; }
+  .topbar .team-switch-label { width: 100%; }
+  .topbar .team-switch-label > .ico { display: none; }
+  .topbar-actions { max-width: 52%; flex-wrap: wrap; justify-content: flex-end; }
+  .topbar-actions .btn-label { display: inline; }
+  .card-pad, .card-body { padding: 15px; }
+  .card-head { padding: 16px 15px 0; }
+  .card-foot { padding: 12px 15px; flex-wrap: wrap; }
+  .grid-2, .grid-3-2 { grid-template-columns: minmax(0, 1fr); }
+  .btn, button, a { -webkit-tap-highlight-color: transparent; }
+  .btn { min-height: 42px; }
+  .input, .select, .textarea, input[type="date"], input[type="time"], input[type="tel"], input[type="email"] { font-size: 16px; min-height: 44px; }
+  .check input, .check-line input[type="checkbox"] { width: 20px; height: 20px; flex-shrink: 0; }
+  .slot-picker { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); }
+  .slot-picker button { min-height: 45px; }
+  .toolbar { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .toolbar > .segmented { display: flex; overflow-x: auto; max-width: 100%; width: 100%; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .toolbar > .segmented::-webkit-scrollbar { display: none; }
+  .toolbar > .segmented button { min-height: 43px; flex-shrink: 0; }
+  .toolbar .search { width: 100%; min-width: 0; }
+  .toolbar > .input-group { min-width: 0; width: 100%; display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); }
+  .toolbar > .input-group input[type="date"] { min-width: 0; width: 100% !important; padding: 0 5px; }
+  .table-wrap { display: none; }
+  .mobile-booking-list { display: grid; gap: 10px; padding: 10px; }
+  .mobile-booking-card { display: flex; border: 1px solid var(--line); background: var(--surface-raised); border-radius: 13px; min-width: 0; }
+  .mobile-booking-open { min-width: 0; flex: 1; display: grid; gap: 6px; background: transparent; border: 0; text-align: left; color: var(--ink); cursor: pointer; padding: 14px; }
+  .mobile-booking-when { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; font-size: 13px; }
+  .mobile-booking-when span, .mobile-booking-service { color: var(--ink-2); font-size: 12px; }
+  .mobile-booking-customer { font-size: 15px; overflow-wrap: anywhere; }
+  .mobile-booking-status { padding-top: 3px; }
+  .mobile-booking-action { display: flex; align-items: flex-start; padding: 8px 8px 0 0; }
+  .mobile-booking-action .action-menu-wrap > button { width: 44px; height: 44px; }
+  .pager { flex-wrap: wrap; gap: 8px; }
+  .pager .input-group { width: 100%; }
+  .pager .btn { flex: 1; }
+  .week-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .week-toolbar > .input-group { grid-column: 1; }
+  .week-toolbar .week-range { grid-column: 1 / -1; grid-row: auto; order: 0; width: 100%; overflow-wrap: anywhere; }
+  .week-toolbar > div[style*="flex: 1"] { display: none; }
+  .week-toolbar .switch { grid-column: 1/-1; }
+  .calendar-mode-switch { justify-self: end; margin-left: 0; }
+  .mobile-calendar-layout { display: flex; margin: 3px 0 12px; }
+  .team-day-filters { width: 100%; padding: 2px 0 9px; margin-bottom: 3px; }
+  .team-day-filters .btn { min-height: 43px; }
+  .week { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  .week-inner { min-width: 900px; }
+  .week-hour-label { font-size: 12px; }
+  .week-head > :first-child, .week-allday > :first-child, .week-hours { position: sticky; left: 0; z-index: 4; background: var(--surface); }
+  .week-head > :first-child { z-index: 5; }
+  .team-day { -webkit-overflow-scrolling: touch; }
+  .team-day-inner { min-width: max-content; }
+  .mobile-agenda-status .badge { white-space: nowrap; }
+  .time-off-time-pair { grid-template-columns: minmax(0,1fr); }
+  .time-off-item-actions { width: 100%; }
+  .time-off-item-actions .btn { flex: 1; }
+  .settings.settings-workspace { display: flex; flex-direction: column; gap: 14px; }
+  .live-preview-panel, .settings-editor { min-width: 0; width: 100%; }
+  .settings-panel, .embed-body { min-width: 0; }
+  .action-menu { max-width: calc(100vw - 16px); }
+  body.has-dialog { overflow: hidden; }
+  .modal-wrap { display: flex; align-items: flex-end; justify-content: center; padding: 0; overflow: hidden; }
+  .modal { width: 100%; max-width: 100%; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 10px); min-height: 0; overflow: hidden; border-radius: 20px 20px 0 0; display: flex; flex-direction: column; margin: 0; }
+  .modal-head { flex-shrink: 0; padding: 17px 16px 10px; }
+  .modal-head .btn { min-width: 44px; }
+  .modal-body { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 12px 16px 18px; }
+  .modal-foot { flex-shrink: 0; padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px)); gap: 9px; }
+  .modal-foot > .btn { flex: 1; min-width: 0; min-height: 46px; }
+  .drawer { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; border-left: 0; }
+  .drawer-head { flex-shrink: 0; padding: max(12px, env(safe-area-inset-top, 0px)) 15px 12px; }
+  .drawer-body { min-height: 0; padding: 16px; overscroll-behavior: contain; }
+  .drawer-foot { flex-shrink: 0; padding: 12px 15px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .drawer-foot > .btn { min-height: 45px; flex: 1; }
+  .crop-stage { min-width: 0; }
+  .crop-canvas { max-height: min(42dvh, 380px); }
+  .crop-controls { flex-wrap: wrap; }
+  .notification-actions { padding-left: 0; }
+}
+@media (max-width: 375px) {
+  .mobile-bottom-link { font-size: 10px; }
+  .mobile-agenda-booking { gap: 6px; padding: 10px 7px; }
+  .mobile-agenda-status .badge { font-size: 10px; padding: 0 4px; }
+  .mobile-agenda-booking > .ico:last-child { display: none; }
+  .week-toolbar .btn { padding-left: 9px; padding-right: 9px; }
+  .topbar-actions { max-width: 43%; }
+}

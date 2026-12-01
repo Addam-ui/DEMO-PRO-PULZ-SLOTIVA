@@ -29,6 +29,8 @@ export function h(tag, attrs = {}, ...children) {
 const ICONS = {
   overview: '<rect x="3" y="3" width="7.5" height="9" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="1.8"/><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="1.8"/><rect x="3" y="15" width="7.5" height="6" rx="1.8"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9z"/><path d="M10 21h4"/>',
+  repeat: '<path d="M17 2l4 4-4 4M3 10V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 14v1a3 3 0 0 1-3 3H3"/>',
   calendar: '<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
   calendarCheck: '<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M9 15l2 2 4-4"/>',
   calendarMove: '<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M9 15.5h6M13 13.5l2 2-2 2"/>',
@@ -165,6 +167,7 @@ export function readableInk(hex) {
 /* ───────────── stav rezervace ───────────── */
 
 export function statusInfo(booking) {
+  if (booking.status === 'pending') return { label: 'Čeká na potvrzení', cls: 'badge-warning', dot: 'warning' };
   if (booking.status === 'cancelled') return { label: 'Zrušeno', cls: 'badge-critical', dot: 'critical' };
   if (booking.status === 'no_show') return { label: 'Nedostavil(a) se', cls: 'badge-warning', dot: 'warning' };
   if (Date.parse(booking.end) < Date.now()) return { label: 'Proběhlo', cls: '', dot: '' };
@@ -320,6 +323,17 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && layers.length) {
     e.preventDefault();
     layers.at(-1).close();
+  } else if (e.key === 'Tab' && layers.length) {
+    const modal = layers.at(-1).element;
+    const focusables = [...modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .filter(el => !el.closest('[hidden]') && el.getClientRects().length);
+    if (!focusables.length) return;
+    const first = focusables[0], last = focusables.at(-1);
+    if (e.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+      e.preventDefault(); last.focus();
+    } else if (!e.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+      e.preventDefault(); first.focus();
+    }
   }
 });
 
@@ -334,13 +348,16 @@ function pushLayer(el, { onClose } = {}) {
       overlay.remove();
       el.remove();
       layers.splice(layers.indexOf(entry), 1);
+      if (!layers.length) document.body.classList.remove('has-dialog');
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
       onClose?.();
     },
   };
   overlay.addEventListener('click', entry.close);
   document.body.append(overlay, el);
+  entry.element = el;
   layers.push(entry);
+  document.body.classList.add('has-dialog');
   requestAnimationFrame(() => {
     const target = el.querySelector('[autofocus]') || el.querySelector('input:not([type=hidden]), select, textarea') || el.querySelector('button');
     target?.focus({ preventScroll: true });

@@ -28,6 +28,10 @@ test('založení majitele, správa barbera, rezervace a změna oprávnění', as
   const barber = await team.addMember(owner,{name:'Kikin',email:'kikin@example.test',password:'KikinStrongPass123'});
   assert.equal(team.bookingStaff(owner.id,barber.id),barber.id);
   assert.equal(team.calendarUser(owner,barber.id),barber.id);
+  assert.deepEqual(team.calendarScope(owner,'all'),[owner.id,barber.id]);
+  assert.deepEqual(team.calendarScope(owner,String(barber.id)),[barber.id]);
+  assert.deepEqual(team.calendarScope(owner,'999999'),[owner.id,barber.id]);
+  assert.deepEqual(team.calendarScope(barber,'all'),[barber.id]);
   assert.equal(team.calendarUser(barber,owner.id),barber.id);
   assert.equal(db.prepare('SELECT count(*) as n FROM services WHERE user_id=?').get(barber.id).n,3);
   const updated=await team.updateMember(owner,barber.id,{email:'kikin-new@example.test',password:'DifferentStrongPass123'});

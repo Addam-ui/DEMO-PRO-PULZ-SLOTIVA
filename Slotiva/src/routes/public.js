@@ -3,7 +3,7 @@ import { DateTime } from 'luxon';
 import { config } from '../config.js';
 import { getSettings } from '../settings.js';
 import { listServices } from '../services.js';
-import { getUserBySlug } from '../users.js';
+import { getUserBySlug, getUserRow } from '../users.js';
 import { publicMembers, bookingStaff } from '../team.js';
 import * as bookings from '../bookings.js';
 import { bookingIcs } from '../emails.js';
@@ -32,7 +32,7 @@ publicRouter.use((req, res, next) => {
 function ownerOf(slug) {
   const user = getUserBySlug(slug);
   if (!user) throw notFound('Tato rezervační stránka neexistuje.');
-  return user;
+  return user.team_owner_id ? getUserRow(user.team_owner_id) : user;
 }
 
 publicRouter.get('/pages/:slug', (req, res) => {
@@ -50,7 +50,9 @@ publicRouter.get('/pages/:slug', (req, res) => {
     requirePhone: s.requirePhone,
     confirmationMessage: s.confirmationMessage,
     emailsEnabled: mailEnabled(),
-    appearance: s.appearance,
+    // Profilova fotografie majitele slouzi jako zalozni logo, pokud podnik nema vlastni.
+    // Ukladani i prezentace fotek tak funguje konzistentne v dashboardu i na verejne strance.
+    appearance: { ...s.appearance, logo: s.appearance?.logo || user.avatar_data || '' },
     staff: publicMembers(user.id).map((m) => ({ ...m, services: listServices(m.id, { activeOnly: true }).map(({ id, name, description, durationMin, price, color }) => ({ id, name, description, durationMin, price, color })) })),
     services: listServices(user.id, { activeOnly: true }).map(({ id, name, description, durationMin, price, color }) => ({
       id, name, description, durationMin, price, color,

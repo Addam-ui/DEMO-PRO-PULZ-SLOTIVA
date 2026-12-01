@@ -1,7 +1,7 @@
-import { get, patch } from '../api.js';
+import { get, patch, del } from '../api.js';
 import {
   h, icon, fmt, capitalize, statusBadge, SOURCE_LABELS, CANCELLED_BY,
-  openDrawer, toast, copyText, withBusy, alertBox, field, GOOGLE_CONNECT_URL,
+  openDrawer, toast, copyText, withBusy, alertBox, field, confirmDialog, GOOGLE_CONNECT_URL,
 } from '../ui.js';
 import { cancelBooking } from './booking-actions.js';
 
@@ -15,6 +15,7 @@ export function openBookingDrawer(id, { app, onChange, onClose } = {}) {
   const mailEnabled = Boolean(app?.meta?.mailEnabled);
   const googleState = app?.meta?.google?.state || 'unavailable';
   const googleActive = googleState === 'connected';
+  const isOwner = Boolean(app?.meta?.team?.owner);
   let booking = null;
   let mode = 'detail';
 
@@ -96,7 +97,7 @@ export function openBookingDrawer(id, { app, onChange, onClose } = {}) {
       b.status === 'cancelled'
         ? alertBox('critical', `Zrušeno ${CANCELLED_BY[b.cancelledBy] || ''}`.trim(), b.cancelledAt ? fmt.datetime(b.cancelledAt) : null)
         : null,
-      b.google.pending
+      isOwner && b.google.pending
         ? alertBox('warning', 'Nepropsáno do Google Kalendáře', b.google.error || 'Čeká na synchronizaci.',
           h('button', {
             type: 'button', class: 'btn btn-secondary btn-sm',
@@ -106,7 +107,7 @@ export function openBookingDrawer(id, { app, onChange, onClose } = {}) {
             }),
           }, icon('refresh', 14), 'Zkusit znovu'))
         : null,
-      missingInCalendar && (googleState === 'revoked' || googleState === 'noscope')
+      isOwner && missingInCalendar && (googleState === 'revoked' || googleState === 'noscope')
         ? alertBox('warning', 'Rezervace není v Google Kalendáři', 'Připojte kalendář znovu a rezervace se do něj zapíše.',
           h('a', { class: 'btn btn-secondary btn-sm', href: GOOGLE_CONNECT_URL }, 'Připojit'))
         : null,
@@ -115,16 +116,17 @@ export function openBookingDrawer(id, { app, onChange, onClose } = {}) {
         dt('Telefon'), dd(b.customer.phone ? h('a', { href: `tel:${b.customer.phone.replace(/\s/g, '')}` }, b.customer.phone) : '—'),
         dt('E-mail'), dd(b.customer.email ? h('a', { href: `mailto:${b.customer.email}` }, b.customer.email) : '—'))),
       b.note ? section('Poznámka od klienta', h('div', { class: 'note-box' }, b.note)) : null,
-      section('Interní poznámka', internal, h('div', {}, saveNote)),
+      isOwner ? section('Interní poznámka', internal, h('div', {}, saveNote)) : null,
       section('Informace', h('dl', { class: 'dl' },
         dt('Kód rezervace'), dd(h('span', { class: 'code' }, b.code)),
         dt('Zdroj'), dd(SOURCE_LABELS[b.source] || b.source),
         dt('Vytvořeno'), dd(fmt.datetime(b.createdAt)),
-        dt('Google Kalendář'), dd(googleCell(b)))),
+        isOwner ? dt('Google Kalendář') : null, isOwner ? dd(googleCell(b)) : null)),
     ].filter(Boolean));
 
     const buttons = [];
-    if (googleActive && missingInCalendar) {
+    if (b.status === 'pending') buttons.push(h('button',{type:'button',class:'btn btn-primary',onClick:act(()=>update({action:'status',status:'confirmed',notifyCustomer:true},'Rezervace potvrzena'))},icon('check'),'Potvrdit rezervaci'));
+    if (isOwner && googleActive && missingInCalendar) {
       buttons.push(h('button', {
         type: 'button',
         class: 'btn btn-secondary',
@@ -134,7 +136,7 @@ export function openBookingDrawer(id, { app, onChange, onClose } = {}) {
         }),
       }, icon('calendarPlus'), 'Přidat do kalendáře'));
     }
-    if (b.status === 'confirmed' && !past) {
+    if (isOwner && b.status === 'confirmed' && !past) {
       buttons.push(h('button', { type: 'button', class: 'btn btn-secondary', onClick: () => { mode = 'reschedule'; render(); } }, icon('calendarMove'), 'Přesunout'));
     }
     if (b.status === 'confirmed' && past) {
@@ -143,11 +145,23 @@ export function openBookingDrawer(id, { app, onChange, onClose } = {}) {
     if (b.status === 'no_show') {
       buttons.push(h('button', { type: 'button', class: 'btn btn-secondary', onClick: act(() => update({ action: 'status', status: 'confirmed' }, 'Stav vrácen')) }, icon('undo'), 'Vrátit na „proběhlo“'));
     }
-    if (b.status !== 'cancelled') {
+    if (isOwner && b.status !== 'cancelled') {
       buttons.push(h('button', { type: 'button', class: 'btn btn-secondary', onClick: () => { mode = 'edit'; render(); } }, icon('edit'), 'Upravit údaje'));
     }
-    if (b.status === 'cancelled') {
+    if (isOwner && b.status === 'cancelled') {
       buttons.push(h('button', { type: 'button', class: 'btn btn-primary', onClick: act(() => update({ action: 'status', status: 'confirmed' }, 'Rezervace obnovena')) }, icon('undo'), 'Obnovit rezervaci'));
+    }
+    if (isOwner && b.seriesId) {
+      buttons.push(h('button', {type:'button',class:'btn btn-secondary',onClick:act(async()=>{
+        const yes=await confirmDialog({title:'Zrušit budoucí termíny série?',
+          message:'Zruší se pouze budoucí aktivní rezervace z této série. Minulé termíny zůstanou v historii.',
+          confirmLabel:'Zrušit zbývající termíny',danger:true});
+        if (!yes) return;
+        const { cancelled }=await del(`/booking-series/${b.seriesId}`);
+        toast(`Zrušeno ${cancelled} termínů ze série`);
+        booking=(await get(`/bookings/${b.id}`)).booking;
+        render();onChange?.(booking);app?.refreshMeta?.();
+      })},icon('repeat'),'Zrušit budoucí termíny série'));
     }
     if (b.status !== 'cancelled') {
       buttons.push(h('button', { type: 'button', class: 'btn btn-danger', style: { marginLeft: 'auto' }, onClick: cancel }, icon('x'), 'Zrušit rezervaci'));

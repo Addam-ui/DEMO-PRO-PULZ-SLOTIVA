@@ -7,11 +7,13 @@ import { getServiceRow } from './services.js';
 import { getUserRow } from './users.js';
 import { computeSlots, findSlot, localDateTime } from './availability.js';
 import * as google from './google.js';
+import { timeOffBusy, timeOffEvents } from './time-off.js';
 import * as emails from './emails.js';
 import { sendMail } from './mailer.js';
 import { badRequest, conflict, notFound, unavailable } from './errors.js';
 import { localParts, fmtDateLong, fmtPrice } from './format.js';
 import * as v from './validate.js';
+import { bookingNotice } from './notifications.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -47,6 +49,9 @@ export function adminBookingView(row, settings = getSettings(row.user_id)) {
   const end = localParts(row.end_utc, tz);
   return {
     id: row.id,
+    seriesId: row.series_id || null,
+    staffId: row.user_id,
+    staffName: getUserRow(row.user_id)?.name || '',
     code: row.code,
     status: row.status,
     source: row.source,
@@ -96,7 +101,7 @@ export function publicBookingView(row) {
     timezone: tz,
     customerName: row.customer_name,
     isPast: startMs < Date.now(),
-    canCancel: row.status === 'confirmed' && Date.now() <= cancelDeadline,
+    canCancel: ['confirmed','pending'].includes(row.status) && Date.now() <= cancelDeadline,
     cancelDeadline: iso(cancelDeadline),
     cancelLimitHours: settings.cancelLimitHours,
     manageUrl: emails.manageUrl(row),
@@ -254,7 +259,7 @@ export async function getBusy(userId, fromMs, toMs, { fresh = false, excludeBook
   const recent = iso(Date.now() - 2 * MINUTE);
   const rows = db.prepare(`
     SELECT id, start_utc, end_utc, google_event_id, google_pending, created_at FROM bookings
-    WHERE user_id = ? AND status = 'confirmed' AND start_utc < ? AND end_utc > ?
+    WHERE user_id = ? AND status IN ('confirmed','pending') AND start_utc < ? AND end_utc > ?
   `).all(Number(userId), iso(toMs), iso(fromMs));
   for (const r of rows) {
     if (r.id === exclude?.id) continue;
@@ -262,6 +267,8 @@ export async function getBusy(userId, fromMs, toMs, { fresh = false, excludeBook
     if (!inCalendar) busy.push({ start: Date.parse(r.start_utc), end: Date.parse(r.end_utc) });
   }
 
+  busy.push(...timeOffBusy(userId, fromMs, toMs));
+  busy.sort((a, b) => a.start - b.start);
   return { busy, seenEventIds };
 }
 
@@ -316,7 +323,7 @@ function findLocalClash(userId, startMs, endMs, { excludeId = null } = {}) {
   const buffer = getSettings(userId).bufferMin * MINUTE;
   return db.prepare(`
     SELECT id FROM bookings
-    WHERE user_id = ? AND status = 'confirmed' AND id != ? AND start_utc < ? AND end_utc > ?
+    WHERE user_id = ? AND status IN ('confirmed','pending') AND id != ? AND start_utc < ? AND end_utc > ?
     LIMIT 1
   `).get(Number(userId), excludeId ?? 0, iso(endMs + buffer), iso(startMs - buffer));
 }
@@ -415,6 +422,7 @@ function slotTakenError(admin) {
 export async function createBooking(userId, input, { source = 'web' } = {}) {
   const settings = getSettings(userId);
   const admin = source === 'admin';
+  const requiresApproval = !admin && Boolean(getUserRow(userId)?.team_owner_id);
   const force = admin && v.bool(input.force);
   const service = getServiceRow(userId, input.serviceId);
   if (!admin && !service.active) throw badRequest('Tato služba už není k dispozici.', { field: 'serviceId' });
@@ -438,17 +446,17 @@ export async function createBooking(userId, input, { source = 'web' } = {}) {
   }
 
   const id = transaction(() => {
-    if (!force && findLocalClash(userId, start, end)) throw slotTakenError(admin);
+    if (!force && (findLocalClash(userId, start, end) || timeOffBusy(userId, start, end).length)) throw slotTakenError(admin);
     const insert = db.prepare(`
       INSERT INTO bookings (user_id, code, cancel_token, service_id, service_name, color_id, price, start_utc, end_utc,
-        customer_name, customer_email, customer_phone, note, source, google_pending)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        customer_name, customer_email, customer_phone, note, source, status, google_pending)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (let attempt = 0; ; attempt++) {
       try {
         return insert.run(
           Number(userId), generateCode(), generateToken(), service.id, service.name, service.color_id, service.price, iso(start), iso(end),
-          customer.name, customer.email, customer.phone, customer.note, source, hasGoogleLink(userId) ? 'create' : null,
+          customer.name, customer.email, customer.phone, customer.note, source, requiresApproval ? 'pending' : 'confirmed', !requiresApproval && hasGoogleLink(userId) ? 'create' : null,
         ).lastInsertRowid;
       } catch (err) {
         if (attempt < 3 && /UNIQUE/.test(err.message)) continue;
@@ -458,10 +466,11 @@ export async function createBooking(userId, input, { source = 'web' } = {}) {
   });
 
   invalidateBusyCache(userId);
-  const row = await pushToGoogle(userId, id);
+  const row = requiresApproval ? getBookingRow(userId, id) : await pushToGoogle(userId, id);
   const owner = getUserRow(userId);
+  bookingNotice(row, 'created');
 
-  if (!admin || v.bool(input.notifyCustomer)) notify(emails.customerConfirmation(row, settings));
+  if ((!admin && !requiresApproval) || (admin && v.bool(input.notifyCustomer))) notify(emails.customerConfirmation(row, settings));
   if (!admin) notify(emails.ownerNewBooking(row, settings, owner));
   console.log(`✔  [${owner.slug}] Nová rezervace ${row.code}: ${row.service_name}, ${row.start_utc}`);
   return row;
@@ -481,6 +490,7 @@ export async function cancelBooking(userId, id, { by, notifyCustomer = false }) 
   invalidateBusyCache(userId);
 
   const updated = await pushToGoogle(userId, id);
+  bookingNotice(updated, 'cancelled');
   const settings = getSettings(userId);
   const owner = getUserRow(userId);
   if (by === 'customer') {
@@ -525,7 +535,7 @@ export async function rescheduleBooking(userId, id, input) {
   }
 
   transaction(() => {
-    if (!force && findLocalClash(userId, start, end, { excludeId: row.id })) throw slotTakenError(true);
+    if (!force && (findLocalClash(userId, start, end, { excludeId: row.id }) || timeOffBusy(userId, start, end).length)) throw slotTakenError(true);
     db.prepare('UPDATE bookings SET start_utc = ?, end_utc = ?, updated_at = ? WHERE id = ?').run(iso(start), iso(end), nowIso(), row.id);
     if (service) {
       db.prepare('UPDATE bookings SET service_id = ?, service_name = ?, color_id = ?, price = ? WHERE id = ?')
@@ -536,6 +546,7 @@ export async function rescheduleBooking(userId, id, input) {
   invalidateBusyCache(userId);
 
   const updated = await pushToGoogle(userId, id);
+  bookingNotice(updated, 'rescheduled');
   if (v.bool(input.notifyCustomer)) notify(emails.customerRescheduled(updated, settings));
   return updated;
 }
@@ -555,11 +566,23 @@ export async function setBookingStatus(userId, id, status, { notifyCustomer = fa
     db.prepare('UPDATE bookings SET status = ?, cancelled_at = NULL, cancelled_by = NULL, updated_at = ? WHERE id = ?').run(status, nowIso(), row.id);
     markPending(userId, row.id, row.google_event_id ? 'update' : 'create');
     invalidateBusyCache(userId);
-    return pushToGoogle(userId, id);
+    const restored = await pushToGoogle(userId, id);
+    bookingNotice(restored, status);
+    return restored;
   }
 
   db.prepare('UPDATE bookings SET status = ?, updated_at = ? WHERE id = ?').run(status, nowIso(), row.id);
-  return getBookingRow(userId, id);
+  if (row.status === 'pending' && status === 'confirmed') {
+    if (hasGoogleLink(userId)) markPending(userId, id, 'create');
+    invalidateBusyCache(userId);
+    const confirmed = await pushToGoogle(userId, id);
+    if (notifyCustomer) notify(emails.customerConfirmation(confirmed, getSettings(userId)));
+    bookingNotice(confirmed, status);
+    return confirmed;
+  }
+  const changed = getBookingRow(userId, id);
+  bookingNotice(changed, status);
+  return changed;
 }
 
 export async function updateBookingDetails(userId, id, input) {
@@ -583,19 +606,21 @@ export async function updateBookingDetails(userId, id, input) {
 /* ───────────────────────── výpis pro dashboard ───────────────────────── */
 
 const SCOPES = {
-  upcoming: { where: "status = 'confirmed' AND end_utc >= :now", order: 'start_utc ASC' },
+  upcoming: { where: "status IN ('confirmed','pending') AND end_utc >= :now", order: 'start_utc ASC' },
   past: { where: "status IN ('confirmed', 'no_show') AND end_utc < :now", order: 'start_utc DESC' },
   cancelled: { where: "status = 'cancelled'", order: 'start_utc DESC' },
-  attention: { where: 'google_pending IS NOT NULL', order: 'start_utc ASC' },
+  attention: { where: "google_pending IS NOT NULL OR status = 'pending'", order: 'start_utc ASC' },
   all: { where: '1 = 1', order: 'start_utc DESC' },
 };
 
 export function listBookings(userId, { scope = 'upcoming', q = '', from = '', to = '', limit = 50, offset = 0 } = {}) {
-  const settings = getSettings(userId);
+  const ids = Array.isArray(userId) ? userId.map(Number) : [Number(userId)];
+  const settings = getSettings(ids[0]);
   const tz = settings.timezone;
   const def = SCOPES[scope] || SCOPES.upcoming;
-  const where = ['user_id = :uid', def.where];
-  const params = { uid: Number(userId), now: nowIso() };
+  const scopeSql = `user_id IN (${ids.map((_,i) => `:staff${i}`).join(',')})`;
+  const where = [scopeSql, `(${def.where})`];
+  const params = { now: nowIso(), ...Object.fromEntries(ids.map((id,i) => [`staff${i}`, id])) };
 
   const search = String(q || '').trim().slice(0, 100);
   if (search) {
@@ -622,7 +647,7 @@ export function listBookings(userId, { scope = 'upcoming', q = '', from = '', to
   });
 
   const counts = Object.fromEntries(Object.entries(SCOPES).map(([key, s]) => {
-    const sql = `user_id = :uid AND ${s.where}`;
+    const sql = `${scopeSql} AND (${s.where})`;
     return [key, db.prepare(`SELECT COUNT(*) AS n FROM bookings WHERE ${sql}`).get(used(sql)).n];
   }));
 
@@ -642,7 +667,7 @@ export async function getCalendarRange(userId, from, to) {
     .all(Number(userId), iso(toMs), iso(fromMs))
     .map((r) => adminBookingView(r, settings));
 
-  const result = { timezone: tz, bookings, events: [], googleError: null };
+  const result = { timezone: tz, bookings, events: timeOffEvents(userId, fromMs, toMs), googleError: null };
   if (google.isGoogleActive(userId)) {
     try {
       const data = await fetchGoogleWindow(userId, fromMs, toMs, { fresh: false });

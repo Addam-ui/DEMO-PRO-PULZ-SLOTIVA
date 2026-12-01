@@ -2,6 +2,7 @@ import path from 'node:path';
 import express from 'express';
 import { config, ROOT } from './src/config.js';
 import { db, durability } from './src/db.js';
+import { verifyDurableConnection, durabilityStatus } from './src/durable.js';
 import { authApi, oauthRoutes } from './src/routes/auth.js';
 import { publicRouter } from './src/routes/public.js';
 import { appRouter } from './src/routes/app.js';
@@ -20,7 +21,7 @@ const FONTS_DIR = path.join(ROOT, 'node_modules', '@fontsource-variable', 'plus-
 app.disable('x-powered-by');
 if (config.isProduction) app.set('trust proxy', 1);
 
-app.get('/healthz', (req, res) => res.json({ ok: true, app: config.appName, time: new Date().toISOString() }));
+app.get('/healthz', (req, res) => res.json({ ok: true, app: config.appName, persistence: durabilityStatus().mode, time: new Date().toISOString() }));
 
 app.use(securityHeaders);
 app.use(express.json({ limit: '950kb' }));
@@ -75,12 +76,15 @@ app.get('/ukazka-webu', (req, res, next) => {
 app.get('/:slug', (req, res, next) => {
   const slug = req.params.slug.toLowerCase();
   if (RESERVED_SLUGS.has(slug) || !getUserBySlug(slug)) return next();
+  const requested = getUserBySlug(slug);
+  if (requested.team_owner_id) return res.redirect(302, `/${db.prepare('SELECT slug FROM users WHERE id=?').get(requested.team_owner_id)?.slug || ''}`);
   res.sendFile(path.join(PUBLIC_DIR, 'booking.html'));
 });
 
 app.use((req, res) => res.status(404).sendFile(path.join(PUBLIC_DIR, '404.html')));
 app.use(errorHandler);
 
+await verifyDurableConnection();
 await bootstrapPulz();
 if (durability.changed()) await durability.flush();
 const promoted = syncAllAdmins();

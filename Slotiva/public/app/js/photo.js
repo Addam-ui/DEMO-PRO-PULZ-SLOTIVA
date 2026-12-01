@@ -1,4 +1,4 @@
-import { h, openModal } from './ui.js';
+import { h, icon, openModal } from './ui.js';
 
 export const photoAccept = 'image/*,.heic,.heif,.avif';
 const maxUpload = 20 * 1024 * 1024;
@@ -32,83 +32,144 @@ async function getPreview(file) {
   return image;
 }
 
-function encode(image, rectangle, maxEdge, limit) {
-  const { x, y, width, height } = rectangle;
-  const canvas = document.createElement('canvas');
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('Prohlížeč nedokáže vytvořit výřez.');
-  for (const reduction of [1, 0.8, 0.6, 0.45, 0.32, 0.22, 0.15]) {
-    const scale = Math.min(1, maxEdge / Math.max(width, height)) * reduction;
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
-    context.drawImage(image, x, y, width, height, 0, 0, canvas.width, canvas.height);
-    for (const type of ['image/webp', 'image/png', 'image/jpeg']) {
-      if (type === 'image/jpeg') {
-        context.globalCompositeOperation = 'destination-over';
-        context.fillStyle = '#fff';
-        context.fillRect(0, 0, canvas.width, canvas.height);
-      }
-      for (const quality of type === 'image/png' ? [1] : [0.87, 0.73, 0.56, 0.41]) {
-        const value = canvas.toDataURL(type, quality);
-        if (!value.startsWith(`data:${type};base64,`)) break;
-        if (value.length <= limit) return value;
-      }
-    }
+
+
+/**
+ * Editace výřezu fotografie před odesláním do databáze.
+ * Výsledek vždy pochází z canvasu, i když je vstupní fotografie velmi malá.
+ * Vrací data URL nebo null po zrušení. Bez externích knihoven a bez uploadu na cizí server.
+ */
+export async function cropPhoto(file, { shape = 'square', maxEdge = 640, limitBytes = 150_000 } = {}) {
+  if (!file) return null;
+  const bitmap = await getPreview(file);
+  const landscape = shape === 'landscape';
+  const width = landscape ? 800 : 560;
+  const height = landscape ? 450 : 560;
+  const canvas = h('canvas', { class: 'crop-canvas', width: String(width), height: String(height), 'aria-label': 'Náhled výřezu fotografie' });
+  const ctx = canvas.getContext('2d');
+  if (!ctx) { throw new Error('Prohlížeč nedokáže upravit obrázek.'); }
+  let zoom = 1;
+  let offsetX = 0;
+  let offsetY = 0;
+  let drag = null;
+  const baseScale = Math.max(width / bitmap.width, height / bitmap.height);
+  const bounds = () => ({
+    x: Math.max(0, (bitmap.width * baseScale * zoom - width) / 2),
+    y: Math.max(0, (bitmap.height * baseScale * zoom - height) / 2),
+  });
+  function render() {
+    const b = bounds();
+    offsetX = Math.max(-b.x, Math.min(b.x, offsetX));
+    offsetY = Math.max(-b.y, Math.min(b.y, offsetY));
+    const w = bitmap.width * baseScale * zoom;
+    const hh = bitmap.height * baseScale * zoom;
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(bitmap, (width - w) / 2 + offsetX, (height - hh) / 2 + offsetY, w, hh);
   }
-  throw new Error('Výřez se nepodařilo uložit. Zkuste menší výřez nebo jinou fotografii.');
-}
-
-function crop(image, { limit, maxEdge, aspect, keepWhole }) {
-  return new Promise((resolve, reject) => {
-    let result = null;
-    const modal = openModal({ title: 'Upravit fotografii', size: 'modal-sm', onClose: () => resolve(result) });
-    const slider = (min, max, value, label) => h('input', { type: 'range', min, max, value, 'aria-label': label });
-    const zoom = slider(100, 300, 100, 'Přiblížení');
-    const horizontal = slider(0, 100, 50, 'Vodorovný posun');
-    const vertical = slider(0, 100, 50, 'Svislý posun');
-    const whole = h('input', { type: 'checkbox', checked: keepWhole });
-    const canvas = h('canvas', { role: 'img', 'aria-label': 'Náhled výsledné fotografie',
-      style: { display: 'block', maxWidth: '100%', maxHeight: '37vh', margin: '0 auto', borderRadius: '8px' } });
-    const context = canvas.getContext('2d');
-    let rectangle;
-
-    function paint() {
-      const w = image.naturalWidth;
-      const h = image.naturalHeight;
-      const width = whole.checked ? w : Math.min(w, h * aspect) * 100 / zoom.value;
-      const height = whole.checked ? h : width / aspect;
-      rectangle = { x: (w - width) * horizontal.value / 100, y: (h - height) * vertical.value / 100, width, height };
-      zoom.disabled = whole.checked;
-      horizontal.disabled = whole.checked || w - width < 1;
-      vertical.disabled = whole.checked || h - height < 1;
-      const scale = 360 / Math.max(width, height);
-      canvas.width = Math.max(1, Math.round(width * scale));
-      canvas.height = Math.max(1, Math.round(height * scale));
-      context.drawImage(image, rectangle.x, rectangle.y, width, height, 0, 0, canvas.width, canvas.height);
+  render();
+  const range = h('input', { class: 'crop-range', type: 'range', min: '1', max: '3', step: '0.05', value: '1', 'aria-label': 'Přiblížení fotografie' });
+  range.addEventListener('input', () => { zoom = Number(range.value); render(); });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, ox: offsetX, oy: offsetY };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const bounds = canvas.getBoundingClientRect();
+    offsetX = drag.ox + (e.clientX - drag.x) * (width / bounds.width);
+    offsetY = drag.oy + (e.clientY - drag.y) * (height / bounds.height);
+    render();
+  });
+  canvas.addEventListener('pointerup', () => { drag = null; });
+  canvas.addEventListener('pointercancel', () => { drag = null; });
+  const encode = () => {
+    for (const targetEdge of [maxEdge, 540, 420, 330, 240, 180]) {
+      const ratio = Math.min(1, targetEdge / Math.max(width, height));
+      const out = document.createElement('canvas');
+      out.width = Math.round(width * ratio);
+      out.height = Math.round(height * ratio);
+      out.getContext('2d').drawImage(canvas, 0, 0, out.width, out.height);
+      for (const type of ['image/webp', 'image/png', 'image/jpeg']) {
+        if (type === 'image/jpeg') {
+          const context = out.getContext('2d');
+          context.globalCompositeOperation = 'destination-over';
+          context.fillStyle = '#fff';
+          context.fillRect(0, 0, out.width, out.height);
+        }
+        for (const quality of type === 'image/png' ? [1] : [0.86, 0.72, 0.55, 0.4]) {
+          const value = out.toDataURL(type, quality);
+          if (!value.startsWith(`data:${type};base64,`)) break;
+          if (value.length <= Math.floor(limitBytes * 4 / 3) + 24) return value;
+        }
+      }
     }
-
-    if (!context) {
-      reject(new Error('Prohlížeč nedokáže vytvořit výřez.'));
-      modal.close();
-      return;
-    }
-    const label = (name, control) => h('label', { class: 'field' }, name, control);
-    modal.body.append(canvas, h('label', { class: 'check-line' }, whole, 'Použít celý obrázek'),
-      label('Přiblížení', zoom), label('Vodorovný posun', horizontal), label('Svislý posun', vertical));
-    for (const control of [whole, zoom, horizontal, vertical]) control.addEventListener('input', paint);
-    modal.foot.append(
+    throw new Error('Výřez se nepodařilo dostatečně zmenšit. Zkuste jinou fotografii.');
+  };
+  return new Promise((resolve) => {
+    let answer = null;
+    const modal = openModal({ title: landscape ? 'Upravit fotografii pozadí' : 'Upravit výřez fotografie', size: 'modal-photo', onClose: () => {
+      resolve(answer);
+    } });
+    const hint = h('p', { class: 'hint' }, 'Fotografii posuňte tažením a pomocí posuvníku nastavte přiblížení. Uloží se přesně tento výřez.');
+    modal.body.append(h('div', { class: `crop-stage ${landscape ? 'crop-wide' : 'crop-square'}` }, canvas),
+      h('div', { class: 'crop-controls' }, icon('search', 17), range), hint);
+    const error = h('div', { class: 'hint', role: 'alert' });
+    modal.foot.append(error,
       h('button', { type: 'button', class: 'btn btn-secondary', onClick: modal.close }, 'Zrušit'),
       h('button', { type: 'button', class: 'btn btn-primary', onClick: () => {
-        try { result = encode(image, rectangle, maxEdge, limit); }
-        catch (error) { reject(error); }
-        modal.close();
-      } }, 'Použít fotografii'),
-    );
-    paint();
+        try { answer = encode(); modal.close(); }
+        catch (err) { error.textContent = err.message; }
+      } }, icon('check', 16), 'Použít výřez'));
   });
 }
 
-export async function photoData(file, { limit = 210_000, maxEdge = 640, aspect = 1, keepWhole = false } = {}) {
-  if (!file) return undefined;
-  return crop(await getPreview(file), { limit, maxEdge, aspect, keepWhole });
+/** Vzhledově jednotné ovládání výběru fotky; data se odešlou až v onChange. */
+export function imagePicker({ label, value = '', shape = 'square', maxEdge = 640, limitBytes = 150_000, onChange, onRemove }) {
+  const file = h('input', { type: 'file', class: 'image-upload-native', accept: photoAccept, 'aria-label': label });
+  const thumbnail = h('div', { class: `image-upload-preview ${shape === 'landscape' ? 'is-wide' : ''}` });
+  const subtitle = h('span', { class: 'image-upload-subtitle' }, 'HEIC, JPG, PNG, WebP, GIF nebo AVIF');
+  function show(src) {
+    thumbnail.replaceChildren(src ? h('img', { src, alt: label }) : icon('user', 25));
+  }
+  show(value);
+  let currentValue = value;
+  const removeButton = onRemove ? h('button', { type: 'button', class: 'btn btn-ghost', onClick: async () => {
+    removeButton.disabled = true;
+    try { await onRemove(); currentValue = ''; show(''); removeButton.hidden = true; }
+    catch (err) { subtitle.textContent = err.message; subtitle.classList.add('danger-text'); }
+    finally { removeButton.disabled = false; }
+  } }, 'Odebrat') : null;
+  if (removeButton) removeButton.hidden = !value;
+  const button = h('button', { type: 'button', class: 'btn btn-secondary', onClick: () => file.click() }, icon('plus', 15), value ? 'Změnit fotografii' : 'Vybrat fotografii');
+  file.addEventListener('change', async () => {
+    const chosen = file.files?.[0];
+    if (!chosen) return;
+    button.disabled = true;
+    if (removeButton) removeButton.disabled = true;
+    subtitle.textContent = 'Připravuji náhled fotografie…';
+    subtitle.classList.remove('danger-text');
+    try {
+      const result = await cropPhoto(chosen, { shape, maxEdge, limitBytes });
+      subtitle.textContent = 'HEIC, JPG, PNG, WebP, GIF nebo AVIF';
+      if (result && file.isConnected) {
+        await onChange(result);
+        show(result);
+        currentValue = result;
+        if (removeButton) removeButton.hidden = false;
+        button.lastChild.textContent = ' Změnit fotografii';
+      }
+    } catch (err) {
+      subtitle.textContent = err.message;
+      subtitle.classList.add('danger-text');
+    } finally {
+      file.value = '';
+      button.disabled = false;
+      if (removeButton) removeButton.disabled = false;
+    }
+  });
+  return h('div', { class: 'image-upload', role: 'group', 'aria-label': label },
+    thumbnail,
+    h('div', { class: 'image-upload-actions' }, h('div', { class: 'image-upload-label' }, label),
+      h('div', { class: 'image-upload-buttons' }, button, removeButton), subtitle, file));
 }

@@ -7,6 +7,7 @@ const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'R';
 
 function statusBadge(b) {
+  if (b.status === 'pending') return h('span', { class: 'status-badge status-past' }, icon('clock', 14), 'Čeká na potvrzení');
   if (b.status === 'cancelled') return h('span', { class: 'status-badge status-cancelled' }, icon('x', 14), 'Zrušeno');
   if (b.isPast) return h('span', { class: 'status-badge status-past' }, icon('check', 14), 'Proběhlo');
   return h('span', { class: 'status-badge status-confirmed' }, icon('check', 14), 'Potvrzeno');

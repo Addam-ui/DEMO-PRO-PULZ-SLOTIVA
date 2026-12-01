@@ -22,13 +22,13 @@ export function publicMembers(owner) {
 }
 export function teamMember(owner, id, { activeOnly = true } = {}) {
   const user = db.prepare('SELECT * FROM users WHERE team_owner_id = ? AND id = ?').get(Number(owner), Number(id));
-  if (!user || (activeOnly && !user.team_active)) throw notFound('Zaměstnanec není dostupný.');
+  if (!user || (activeOnly && !user.team_active)) throw notFound('Barber není dostupný.');
   return user;
 }
 export function bookingStaff(owner, staffId) {
   const staff = publicMembers(owner);
   if (!staff.length) return owner;
-  if (!staffId) throw badRequest('Vyberte prosím zaměstnance.', { field: 'staffId' });
+  if (!staffId) throw badRequest('Vyberte prosím barbera.', { field: 'staffId' });
   return teamMember(owner, staffId).id;
 }
 export function calendarUser(user, selected) {
@@ -41,6 +41,19 @@ export function calendarUser(user, selected) {
   const chosen = db.prepare('SELECT id FROM users WHERE id=? AND team_owner_id=? AND team_active=1').get(Number(selected),user.id);
   return chosen?.id || user.id;
 }
+/** Kalendáře zpřístupněné v aktuálním pohledu; bez výběru má majitel společný pohled. */
+export function calendarScope(user, selected) {
+  if (user.team_owner_id) {
+    if (!user.team_active) throw badRequest('Váš zaměstnanecký účet je deaktivovaný.');
+    return [Number(user.id)];
+  }
+  if (selected && selected !== 'all' && Number(selected) !== Number(user.id)) {
+    const chosen = db.prepare('SELECT id FROM users WHERE id=? AND team_owner_id=? AND team_active=1').get(Number(selected), Number(user.id));
+    if (chosen) return [chosen.id];
+  }
+  return [Number(user.id), ...members(user.id).filter(m => m.team_active).map(m => Number(m.id))];
+}
+
 export async function addMember(owner, input) {
   if (!isOwner(owner)) throw badRequest('Tým může spravovat pouze majitel.');
   const name = v.text(input?.name, { field: 'name', label: 'Jméno', required: true, max: 80 });

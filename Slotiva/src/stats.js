@@ -6,10 +6,12 @@ import { adminBookingView } from './bookings.js';
 import { localParts } from './format.js';
 
 const iso = (dt) => new Date(dt.toMillis()).toISOString();
-const ACTIVE = "status IN ('confirmed', 'no_show')";
+const ACTIVE = "status IN ('confirmed', 'pending', 'no_show')";
 
 export function getDashboardStats(userId) {
-  const uid = Number(userId);
+  const ids = Array.isArray(userId) ? userId.map(Number) : [Number(userId)];
+  const uid = ids[0];
+  const scopeSql = `user_id IN (${ids.map(() => '?').join(',')})`;
   const settings = getSettings(uid);
   const tz = settings.timezone;
   const now = DateTime.now().setZone(tz);
@@ -19,7 +21,7 @@ export function getDashboardStats(userId) {
   const week = now.startOf('week');
   const month = now.startOf('month');
 
-  const one = (sql, ...params) => db.prepare(sql).get(uid, ...params);
+  const one = (sql, ...params) => db.prepare(sql.replaceAll('user_id = ?', scopeSql)).get(...ids, ...params);
   const countBetween = (from, to, where = ACTIVE) =>
     one(`SELECT COUNT(*) AS n FROM bookings WHERE user_id = ? AND ${where} AND start_utc >= ? AND start_utc < ?`, iso(from), iso(to)).n;
   const revenueBetween = (from, to) =>
@@ -37,7 +39,7 @@ export function getDashboardStats(userId) {
      FROM bookings WHERE user_id = ? AND ${ACTIVE} AND start_utc >= ? AND start_utc < ?`,
     iso(week), iso(week.plus({ weeks: 1 })),
   ).m;
-  const weekOpenMinutes = openMinutes(settings, week.toISODate(), week.plus({ days: 6 }).toISODate());
+  const weekOpenMinutes = ids.reduce((sum, id) => sum + openMinutes(getSettings(id), week.toISODate(), week.plus({ days: 6 }).toISODate()), 0);
 
   const created30 = createdBetween(now.minus({ days: 30 }));
   const cancelled30 = one("SELECT COUNT(*) AS n FROM bookings WHERE user_id = ? AND status = 'cancelled' AND created_at >= ?", iso(now.minus({ days: 30 }))).n;
@@ -46,8 +48,8 @@ export function getDashboardStats(userId) {
   const seriesFrom = today.minus({ days: 20 });
   const seriesTo = today.plus({ days: 14 });
   const buckets = new Map();
-  for (const row of db.prepare(`SELECT start_utc, price FROM bookings WHERE user_id = ? AND ${ACTIVE} AND start_utc >= ? AND start_utc < ?`)
-    .all(uid, iso(seriesFrom), iso(seriesTo))) {
+  for (const row of db.prepare(`SELECT start_utc, price FROM bookings WHERE ${scopeSql} AND ${ACTIVE} AND start_utc >= ? AND start_utc < ?`)
+    .all(...ids, iso(seriesFrom), iso(seriesTo))) {
     const { date } = localParts(row.start_utc, tz);
     const bucket = buckets.get(date) || { count: 0, revenue: 0 };
     bucket.count++;
@@ -69,12 +71,12 @@ export function getDashboardStats(userId) {
 
   const services = db.prepare(`
     SELECT service_name AS name, color_id AS colorId, COUNT(*) AS count, COALESCE(SUM(price), 0) AS revenue
-    FROM bookings WHERE user_id = ? AND ${ACTIVE} AND start_utc >= ?
+    FROM bookings WHERE ${scopeSql} AND ${ACTIVE} AND start_utc >= ?
     GROUP BY service_name ORDER BY count DESC, name LIMIT 8
-  `).all(uid, iso(today.minus({ days: 90 }))).map((s) => ({ ...s, color: colorHex(s.colorId) }));
+  `).all(...ids, iso(today.minus({ days: 90 }))).map((s) => ({ ...s, color: colorHex(s.colorId) }));
 
-  const upcoming = db.prepare("SELECT * FROM bookings WHERE user_id = ? AND status = 'confirmed' AND end_utc >= ? ORDER BY start_utc LIMIT 6")
-    .all(uid, nowIso)
+  const upcoming = db.prepare(`SELECT * FROM bookings WHERE ${scopeSql} AND status IN ('confirmed','pending') AND end_utc >= ? ORDER BY start_utc LIMIT 6`)
+    .all(...ids, nowIso)
     .map((r) => adminBookingView(r, settings));
 
   return {
